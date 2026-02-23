@@ -3,6 +3,13 @@ pacman::p_load(tidyverse, shiny, bslib, jsonlite)
 options(scipen = 999)
 df = read_csv("testingData2.csv")
 
+df_long <- df %>%
+  select(kiscourseid, starts_with("JOB_")) %>%
+  pivot_longer(
+    cols = starts_with("JOB_"),
+    names_to = "Job",
+    values_to = "Proportion"
+  )
 
 
 # UI ----------------------------------------------------------------------
@@ -60,25 +67,23 @@ ui <- page_navbar(
 
 server <- function(input, output, session) {
   
+  search_term <- reactive(input$degree_search) %>%
+    debounce(400)
+  
   filtered_degree_list <- reactive({
-    df <- df
+    term <- trimws(search_term() %||% "")
+    data <- df
     
-    search_term <- trimws(input$degree_search %||% "")
-    if (nchar(search_term) > 0) {
-      df <- df %>% filter(grepl(search_term, title, ignore.case = TRUE))
+    if (nchar(term) > 0) {
+      data <- data %>%
+        filter(grepl(term, title, ignore.case = TRUE))
     }
-    df
+    
+    data
   })
   
   prop_in_joblist <- reactive({
-    
-    df_long <- df %>%
-      select(kiscourseid, starts_with("JOB_")) %>%
-      pivot_longer(
-        cols = starts_with("JOB_"),
-        names_to = "Job",
-        values_to = "Proportion"
-      )
+    df = df_long
     
     if (input$jobselected == "ANY") {
       df_long
