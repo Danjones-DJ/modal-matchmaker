@@ -9,7 +9,7 @@ con <- dbConnect(duckdb::duckdb(), dbdir = ":memory:")
 # Load CSV directly into DuckDB (faster than read_csv + dbWriteTable)
 dbExecute(con, "
   CREATE TABLE courses AS
-  SELECT * FROM read_csv_auto('testingData2.csv', header = TRUE)
+  SELECT * FROM read_csv_auto('testingData.csv', header = TRUE)
 ")
 
 # Identify JOB columns dynamically

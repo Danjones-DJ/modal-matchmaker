@@ -66,7 +66,6 @@ ui <- page_navbar(
 
 
 server <- function(input, output, session) {
-  
   search_term <- reactive(input$degree_search) %>%
     debounce(400)
   
@@ -94,15 +93,11 @@ server <- function(input, output, session) {
   
   output$degree_cards <- renderUI({
     
-    # 1️⃣ Filter degrees first
-    base_df <- filtered_degree_list()
-    
-    # 2️⃣ Get job proportions
+    base_df  <- filtered_degree_list()
     jobprops <- prop_in_joblist()
     
     if (input$jobselected == "ANY") {
       
-      # Get top 3 jobs per course
       top_jobs <- jobprops %>%
         group_by(kiscourseid) %>%
         slice_max(Proportion, n = 3, with_ties = FALSE) %>%
@@ -124,11 +119,10 @@ server <- function(input, output, session) {
     cards <- lapply(seq_len(nrow(rows_df)), function(i) {
       
       deg     <- paste(rows_df$degreetype[[i]], rows_df$title[[i]])
+      title   <- rows_df$title[[i]]
       uni     <- rows_df$legal_name[[i]]
       address <- rows_df$provaddress[[i]]
       url     <- rows_df$crseurl[[i]]
-      
-      # -------- CONDITIONAL CONTENT --------
       
       if (input$jobselected == "ANY") {
         
@@ -140,34 +134,31 @@ server <- function(input, output, session) {
           lapply(seq_len(nrow(top3)), function(j) {
             job_name <- gsub("^JOB_", "", top3$Job[[j]])
             prop     <- paste0(top3$Proportion[[j]], "%")
-            div(
-              class = "mb-1",
-              (job_name),
-              " — ",
-              prop
-            )
+            div(class = "mb-1", job_name, " — ", prop)
           })
         )
         
       } else {
         
-        prop_value <- rows_df$Proportion[[i]]
-        prop_display <- paste0(prop_value, "%")
-        
-        job_section <- p(
-          ("Proportion in selected job: "),
-          prop_display
-        )
+        prop_display <- paste0(rows_df$Proportion[[i]], "%")
+        job_section  <- p("Proportion in selected job: ", prop_display)
       }
       
-      # -------- CARD --------
       card(
+        style = "cursor: pointer;",
+        onclick = sprintf(
+          "Shiny.setInputValue('open_modal', {deg: %s, title: %s, uni: %s}, {priority: 'event'})",
+          jsonlite::toJSON(deg,   auto_unbox = TRUE),
+          jsonlite::toJSON(title, auto_unbox = TRUE),
+          jsonlite::toJSON(uni,   auto_unbox = TRUE)
+        ),
         card_header(deg),
         p(class = "text-muted", uni),
         p(address),
         div(class = "my-3", job_section),
         a("Visit Course Page", href = url, target = "_blank",
-          class = "btn btn-primary btn-sm")
+          class = "btn btn-primary btn-sm",
+          onclick = "event.stopPropagation()")  # prevent modal opening on link click
       )
     })
     
@@ -179,6 +170,71 @@ server <- function(input, output, session) {
     )
     
     tagList(rows)
+  })
+  
+  observeEvent(input$open_modal, {
+    
+    base_df <- filtered_degree_list()
+    
+    output$plot1 <- renderPlot({
+      
+      base_df %>%
+        select(-starts_with("JOB_")) %>%
+        group_by(pubukprn, title, degreetype, legal_name, provaddress) %>%
+        summarise(across(where(is.numeric), sum, na.rm = TRUE), .groups = "drop") %>%
+        mutate(
+          totalPerc = rowSums(across(c(None, EEE, DDE, CDD, CCC, BBC, ABB, AAA, 
+                                       `A*A*A`, `A*A*A*E`, `A*A*A*C`, `A*A*A*A`, 
+                                       `A*A*A*A*`, `A*A*A*A*E`))),
+          across(c(None, EEE, DDE, CDD, CCC, BBC, ABB, AAA, 
+                   `A*A*A`, `A*A*A*E`, `A*A*A*C`, `A*A*A*A`, 
+                   `A*A*A*A*`, `A*A*A*A*E`), ~ round(. / totalPerc * 100, 1))
+        ) %>%
+        pivot_longer(
+          cols = c(None, EEE, DDE, CDD, CCC, BBC, ABB, AAA,
+                   `A*A*A`, `A*A*A*E`, `A*A*A*C`, `A*A*A*A`,
+                   `A*A*A*A*`, `A*A*A*A*E`),
+          names_to  = "Entry",
+          values_to = "Count"
+        ) %>%
+        mutate(Entry = factor(Entry, levels = c(
+          "None", "EEE", "DDE", "CDD", "CCC", "BBC", "ABB", "AAA",
+          "A*A*A", "A*A*A*E", "A*A*A*C", "A*A*A*A", "A*A*A*A*", "A*A*A*A*E"
+        ))) %>%
+        filter(title == input$open_modal$title, legal_name == input$open_modal$uni) %>%
+        ggplot(aes(x = Entry, y = Count, fill = Entry)) +
+        geom_col(width = 0.7) +
+        coord_flip() +
+        labs(x = NULL, y = NULL, title = paste("Entry Tariff —", input$open_modal$deg)) +
+        theme_classic() +
+        theme(legend.position = "none")
+      
+    }, res = 150, bg = "transparent")
+    
+    showModal(modalDialog(
+      title = tagList(
+        div(input$open_modal$deg, style = "font-weight:bold;"),
+        div(input$open_modal$uni, style = "font-size:0.85rem; color:#888;")
+      ),
+      easyClose = TRUE,
+      footer = modalButton("Close"),
+      tags$style(".modal-dialog { max-width: 90vw; }"),
+      
+      fluidRow(
+        column(6,
+               plotOutput("plot1", height = "600px"),
+               p("Entry tariff breakdown")
+        ),
+        column(6,
+               plotOutput("plot2", height = "300px"),
+               p("Some text under plot 2")
+        ),
+        column(6,
+               plotOutput("plot3", height = "300px"),
+               p("Some text under plot 3")
+        )
+      )
+    ))
   })
 }
 
